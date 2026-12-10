@@ -77,13 +77,18 @@ elif name == 'curl':
     print(json.dumps({'serverVersion': '0.1.8'}))
 elif name == 't3-doctor':
     assert args == ['--fix']
+elif name == 'tailscale':
+    assert args == ['status', '--json']
+    print(json.dumps({'Peer': {'key': {'HostName': 'mini', 'Online': False, 'LastSeen': '2026-12-08T17:47:28Z'}}}))
+elif name == 'gh':
+    pass  # no open alert issue: the script creates one
 else:
     raise AssertionError(name)
 '''
 
 
 class UpdateTests(unittest.TestCase):
-    def run_update(self, scenario):
+    def run_update(self, scenario, alert=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             binary = root / 'bin'
@@ -94,7 +99,7 @@ class UpdateTests(unittest.TestCase):
             stub = binary / 'stub'
             stub.write_text(STUB)
             stub.chmod(0o755)
-            for name in ('ssh', 'hostname', 'sleep', 'seq', 'systemd-run', 'systemctl', 'curl'):
+            for name in ('ssh', 'hostname', 'sleep', 'seq', 'systemd-run', 'systemctl', 'curl', 'tailscale', 'gh'):
                 (binary / name).symlink_to(stub)
             # As on the real hosts, t3 lives only in ~/.local/bin: on the PATH of the timer service
             # and of an SSH session, but not of a transient systemd unit.
@@ -102,7 +107,7 @@ class UpdateTests(unittest.TestCase):
                 (home / '.local/bin' / name).symlink_to(stub)
             env = dict(os.environ, PATH=f'{binary}:{home}/.local/bin:/usr/bin:/bin', HOME=str(home),
                        FAKE_ROOT=str(root), FAKE_SCENARIO=json.dumps(scenario),
-                       T3_ALERT='0', FAKE_HOST='maxi')
+                       T3_ALERT=str(int(alert)), FAKE_HOST='maxi')
             result = subprocess.run(['bash', str(SCRIPT), 'maxi', 'mini'], env=env,
                                     capture_output=True, text=True, timeout=45)
             calls = [json.loads(line) for line in (root / 'calls').read_text().splitlines()]
@@ -146,6 +151,15 @@ class UpdateTests(unittest.TestCase):
         self.assertIn('FAIL mini unreachable', result.stdout)
         self.assertIn('OK   maxi', result.stdout)
         self.assertFalse(any(h == 'mini' and name == 'systemd-run' for h, name, _ in calls))
+
+    def test_alert_names_the_failure(self):
+        result, calls = self.run_update({'mini': 'offline'}, alert=True)
+        self.assertEqual(result.returncode, 1)
+        created = [args for _, name, args in calls if name == 'gh' and args[:2] == ['issue', 'create']]
+        self.assertEqual(len(created), 1, calls)
+        body = created[0][created[0].index('--body') + 1]
+        self.assertIn('exited 1', body)
+        self.assertIn('\n- mini unreachable (tailnet: offline, last seen 2026-12-08T17:47:28Z)', body)
 
     def test_launch_failure(self):
         result, _ = self.run_update({'maxi': 'launch-failure'})

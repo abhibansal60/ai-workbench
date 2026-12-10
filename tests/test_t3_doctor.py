@@ -30,14 +30,10 @@ elif name == 'tailscale':
         print('100.64.0.1')
     else:
         assert args == ['serve', 'status', '--json']
-        print(json.dumps({'Web': {'host:443': {'Handlers': {'/': {'Proxy': 'http://100.64.0.1:3773'}}}}}))
-elif name == 'jq':
-    if args == ['-r', '[.Web[]?.Handlers["/"].Proxy] | first // empty']:
-        print(next(iter(json.load(sys.stdin)['Web'].values()))['Handlers']['/']['Proxy'])
-    else:
-        assert args[:2] == ['-e', '.tailscaleServeEnabled == true or has("serverExposureMode")']
-        settings = json.loads(pathlib.Path(args[2]).read_text())
-        sys.exit(0 if settings.get('tailscaleServeEnabled') is True or 'serverExposureMode' in settings else 1)
+        # A preview on another port sorts first, as tailscale prints it on maxi.
+        print(json.dumps({'Web': {
+            'host:4318': {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:4317'}}},
+            'host:443': {'Handlers': {'/': {'Proxy': 'http://100.64.0.1:3773'}}}}}))
 else:
     sys.exit(99)
 '''
@@ -62,11 +58,11 @@ class DoctorTests(unittest.TestCase):
             stub = binary / 'stub'
             stub.write_text(f'#!{sys.executable}\n' + STUB)
             stub.chmod(0o755)
-            for name in ('t3', 'tailscale', 'curl', 'jq', 'systemctl', 'sleep', 'pgrep',
+            for name in ('t3', 'tailscale', 'curl', 'systemctl', 'sleep', 'pgrep',
                          'pkill', 'gtk-launch', 'sed', 'mktemp', 'mv'):
                 (binary / name).symlink_to(stub)
             # Only these read-only utilities can reach real host executables.
-            for name in ('head', 'grep', 'basename'):
+            for name in ('head', 'grep', 'basename', 'jq'):
                 (binary / name).symlink_to(shutil.which(name))
             calls_file = root / 'calls'
             env = dict(PATH=str(binary), HOME=str(home), T3_PORT='3773',
@@ -83,7 +79,7 @@ class DoctorTests(unittest.TestCase):
             self.assertIn('OK   t3code-desktop.desktop uses ', result.stdout)
             self.assertIn('OK   t3code.desktop uses ', result.stdout)
             self.assertIn('OK   desktop app exposure off', result.stdout)
-            self.assertTrue(all(name in ('t3', 'tailscale', 'curl', 'jq') for name, _ in calls), calls)
+            self.assertTrue(all(name in ('t3', 'tailscale', 'curl') for name, _ in calls), calls)
             installs = [args for name, args in calls if name == 't3' and args != ['service', 'status']]
             self.assertEqual(installs, [['service', 'install']] if needs_repair and fix else [])
             return result

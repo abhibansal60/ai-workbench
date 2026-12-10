@@ -43,7 +43,9 @@ fi
 
 # 2. Tailscale Serve
 want="http://$ip:$port"
-have=$(tailscale serve status --json 2>/dev/null | jq -r '[.Web[]?.Handlers["/"].Proxy] | first // empty')
+# T3 is on port 443 only. Other ports carry previews, and a key like "host:4318" sorts before "host:443".
+have=$(tailscale serve status --json 2>/dev/null |
+  jq -r 'first(.Web // {} | to_entries[] | select(.key | endswith(":443")) | .value.Handlers["/"].Proxy) // empty')
 if [ "$have" = "$want" ]; then
   ok "tailscale serve -> $want"
 elif [ $fix = 1 ] && tailscale serve --bg "$want" >/dev/null 2>&1; then
