@@ -7,8 +7,11 @@
 # channels from Settings → About → Update track, not here.
 # An unreachable host is skipped (the rest still update) and the run fails. With T3_ALERT=1 (the timer
 # sets it) a failed run opens or comments on a GitHub issue "t3-sync-update failed" in T3_ALERT_REPO
-# (default abhibansal60/ai-workbench), and a clean run closes it.
+# (default abhibansal60/ai-workbench) listing the run's FAIL lines, and a clean run closes it.
 set -euo pipefail
+
+fails=()
+fail() { echo "FAIL $*"; fails+=("$*"); }
 
 alert_repo=${T3_ALERT_REPO:-abhibansal60/ai-workbench}
 alert_title="t3-sync-update failed"
@@ -21,6 +24,7 @@ alert() {
     return 0
   fi
   body="Run on $(hostname) at $(date -Is) exited $rc. Details: \`journalctl --user -u t3-sync-update -n 40\` on $(hostname)."
+  [ ${#fails[@]} = 0 ] || body+=$'\n\n'"$(printf -- '- %s\n' "${fails[@]}")"
   if [ -n "$n" ]; then gh issue comment "$n" -R "$alert_repo" --body "$body" >/dev/null 2>&1 || true
   else gh issue create -R "$alert_repo" --title "$alert_title" --body "$body" >/dev/null 2>&1 || true; fi
 }
@@ -37,7 +41,7 @@ live=(); down=()
 for h in "${hosts[@]}"; do
   if on_host "$h" true 2>/dev/null; then live+=("$h"); else down+=("$h"); fi
 done
-[ ${#live[@]} -gt 0 ] || { echo "FAIL no host reachable: ${down[*]}" >&2; exit 1; }
+[ ${#live[@]} -gt 0 ] || { fail "no host reachable: ${down[*]}" >&2; exit 1; }
 hosts=("${live[@]}")
 
 # Keep successful units loaded too: otherwise systemd can discard their exit status.
@@ -52,7 +56,7 @@ for h in "${hosts[@]}"; do
   if on_host "$h" "systemd-run --user --property=RemainAfterExit=yes --unit=$unit bash -c 'PATH=\$HOME/.local/bin:\$PATH t3 update -y >>\$HOME/.t3/sync-update.log 2>&1'" >/dev/null; then
     units+=("$unit")
   else
-    echo "FAIL $h could not launch update"
+    fail "$h could not launch update"
     units+=(""); status=1
   fi
 done
@@ -64,7 +68,7 @@ for i in "${!hosts[@]}"; do
   finished=0
   for _ in $(seq 60); do
     if ! state=$(on_host "$h" "systemctl --user show $unit -p ActiveState --value"); then
-      echo "FAIL $h cannot inspect $unit"; status=1; break
+      fail "$h cannot inspect $unit"; status=1; break
     fi
     case "$state" in
       activating|active|deactivating)
@@ -77,14 +81,14 @@ for i in "${!hosts[@]}"; do
     break
   done
   if [ "$finished" = 0 ]; then
-    echo "FAIL $h update timed out or could not be inspected ($unit)"; status=1
+    fail "$h update timed out or could not be inspected ($unit)"; status=1
   elif result=$(on_host "$h" "systemctl --user show $unit -p Result -p ExecMainCode -p ExecMainStatus") &&
        grep -qx 'Result=success' <<< "$result" &&
        grep -qx 'ExecMainCode=1' <<< "$result" &&
        grep -qx 'ExecMainStatus=0' <<< "$result"; then
     updated+=("$h")
   else
-    echo "FAIL $h update failed ($unit): ${result:-no exit status}"; status=1
+    fail "$h update failed ($unit): ${result:-no exit status}"; status=1
   fi
   # Collect only after inspection; on timeout this also stops the pending update.
   on_host "$h" "systemctl --user stop $unit && { systemctl --user reset-failed $unit 2>/dev/null || true; }" || status=1
@@ -95,7 +99,13 @@ version_of() { curl -fsS -m 5 "http://$1:$port/.well-known/t3/environment" 2>/de
 
 # Each server must run its own `t3` version (a stale service unit shows up here), and all must match.
 seen=""
-for h in "${down[@]}"; do echo "FAIL $h unreachable"; status=1; done
+for h in "${down[@]}"; do
+  # The tailnet state tells a laptop that is off or offline apart from a broken SSH login.
+  s=$(tailscale status --json 2>/dev/null | jq -r --arg h "$h" \
+    'first(.Peer[]? | select(.HostName == $h) | if .Online then "online" else "offline, last seen \(.LastSeen)" end) // empty' \
+    2>/dev/null || true)
+  fail "$h unreachable${s:+ (tailnet: $s)}"; status=1
+done
 for _ in $(seq 12); do  # the service takes a few seconds to come back
   [ ${#hosts[@]} -gt 0 ] || break
   [ -n "$(version_of "${hosts[0]}")" ] && break; sleep 5
@@ -103,11 +113,11 @@ done
 for h in "${hosts[@]}"; do
   v=$(version_of "$h")
   want=$(on_host "$h" 't3 --version' | awk '{print $2}'); want=${want#v}
-  if [ -n "$v" ] && [ "$v" = "$want" ]; then echo "OK   $h $v"; else echo "FAIL $h server ${v:-unreachable}, t3 $want"; status=1; continue; fi
+  if [ -n "$v" ] && [ "$v" = "$want" ]; then echo "OK   $h $v"; else fail "$h server ${v:-unreachable}, t3 $want"; status=1; continue; fi
   seen+="$v "
   # Keep the desktop app on the service's version, then repair what a release can break (see t3-doctor).
   after="if [ -e ~/Applications/t3code-app ]; then ~/.local/bin/t3-desktop-update $v || exit 1; fi; ~/.local/bin/t3-doctor --fix"
   on_host "$h" "$after" || status=1
 done
-[ "$(printf '%s\n' $seen | sort -u | wc -l)" -le 1 ] || { echo "FAIL hosts run different versions: $seen"; status=1; }
+[ "$(printf '%s\n' $seen | sort -u | wc -l)" -le 1 ] || { fail "hosts run different versions: $seen"; status=1; }
 exit $status
