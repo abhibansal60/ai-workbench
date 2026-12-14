@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # t3-doctor [--fix]
 # Check (and with --fix, repair) the T3 setup on this machine:
-#   1. the service answers on the tailnet IP, and its unit runs the installed version
+#   1. the service answers on loopback, and its unit runs the installed version
 #   2. Tailscale Serve HTTPS proxies to the service, not the desktop app's server
 #   3. the desktop app's .desktop files give it its own T3 home (~/.t3-desktop)
 #   4. the desktop app's own server is not exposed (Network access and Tailscale HTTPS off)
@@ -22,6 +22,9 @@ fixed(){ echo "FIX  $*"; }
 
 ip=$(tailscale ip -4 2>/dev/null | head -1)
 [ -n "$ip" ] || { fail "tailscale has no IPv4 address"; exit 1; }
+# The service listens on loopback only (tailnet.conf: T3CODE_HOST=127.0.0.1) and Tailscale Serve
+# publishes it. T3 Connect refuses any non-loopback origin ("Could not resolve local environment origin").
+host=127.0.0.1
 
 # 1. Service
 if t3 service status 2>&1 | grep -qi "needs an update or repair"; then
@@ -32,18 +35,18 @@ if t3 service status 2>&1 | grep -qi "needs an update or repair"; then
     fail "service unit needs repair"
   fi
 fi
-if curl -fsS -m 5 "http://$ip:$port/.well-known/t3/environment" >/dev/null 2>&1; then
-  ok "service answers on $ip:$port"
+if curl -fsS -m 5 "http://$host:$port/.well-known/t3/environment" >/dev/null 2>&1; then
+  ok "service answers on $host:$port"
 elif [ $fix = 1 ]; then
   systemctl --user reset-failed t3code 2>/dev/null; t3 service restart >/dev/null 2>&1; sleep 10
-  curl -fsS -m 5 "http://$ip:$port/.well-known/t3/environment" >/dev/null 2>&1 \
-    && fixed "service restarted" || fail "service does not answer on $ip:$port"
+  curl -fsS -m 5 "http://$host:$port/.well-known/t3/environment" >/dev/null 2>&1 \
+    && fixed "service restarted" || fail "service does not answer on $host:$port"
 else
-  fail "service does not answer on $ip:$port"
+  fail "service does not answer on $host:$port"
 fi
 
 # 2. Tailscale Serve
-want="http://$ip:$port"
+want="http://$host:$port"
 # T3 is on port 443 only. Other ports carry previews, and a key like "host:4318" sorts before "host:443".
 have=$(tailscale serve status --json 2>/dev/null |
   jq -r 'first(.Web // {} | to_entries[] | select(.key | endswith(":443")) | .value.Handlers["/"].Proxy) // empty')
