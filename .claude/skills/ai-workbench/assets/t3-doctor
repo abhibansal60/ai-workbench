@@ -5,6 +5,7 @@
 #   2. Tailscale Serve HTTPS proxies to the service, not the desktop app's server
 #   3. the desktop app's .desktop files give it its own T3 home (~/.t3-desktop)
 #   4. the desktop app's own server is not exposed (Network access and Tailscale HTTPS off)
+#   5. the t3code:// sign-in handler launches the desktop app like its dock entry
 # Since 0.1.1-nightly a T3 home belongs to one server, so the desktop app can't share ~/.t3 with the
 # service ("This T3 home is unavailable"); it runs on ~/.t3-desktop and pairs with the service instead.
 # Exits 1 when something is still broken. Runs hourly from t3-doctor.timer and after t3-sync-update.
@@ -67,6 +68,23 @@ for f in "$HOME/.local/share/applications/t3code-desktop.desktop" "$HOME/.config
     fail "$(basename "$f") does not set T3CODE_HOME=$desk_home"
   fi
 done
+
+# Sign-in (T3 Connect, Clerk) returns through a t3code:// link. The app registers its own handler
+# without --no-sandbox, so that launch dies on chrome-sandbox and sign-in hangs ("OAuth callback timed
+# out"). The handler must launch exactly like the dock entry, plus the URL.
+launcher=$HOME/.local/share/applications/t3code-desktop.desktop
+handler=$HOME/.local/share/applications/$(xdg-mime query default x-scheme-handler/t3code 2>/dev/null)
+if [ -f "$launcher" ] && [ -f "$handler" ]; then
+  want_exec="$(sed -n 's/^Exec=//p' "$launcher" | head -1) %U"
+  if [ "$(sed -n 's/^Exec=//p' "$handler" | head -1)" = "$want_exec" ]; then
+    ok "t3code:// handler launches like the dock entry"
+  elif [ $fix = 1 ]; then
+    tmp=$(mktemp) && awk -v e="Exec=$want_exec" '/^Exec=/{print e; next} {print}' "$handler" >"$tmp" && cat "$tmp" >"$handler" && rm -f "$tmp" \
+      && fixed "t3code:// handler $(basename "$handler") now launches like the dock entry"
+  else
+    fail "t3code:// handler $(basename "$handler") does not launch like the dock entry (sign-in will hang)"
+  fi
+fi
 
 settings=$desk_home/userdata/desktop-settings.json
 if [ -f "$settings" ] && jq -e '.tailscaleServeEnabled == true or has("serverExposureMode")' "$settings" >/dev/null; then
