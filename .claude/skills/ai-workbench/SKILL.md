@@ -1,9 +1,15 @@
 ---
 name: ai-workbench
-description: Sets up a matrix-green / cyber-purple "AI Workbench" developer environment on Linux — Starship prompt, a correctly-metriced Nerd Font, a matching 16-color terminal palette, a Claude Code status line and optional 75% usage hard stop, modern CLI tools (eza, bat, fzf, zoxide), git delta, zellij, btop, Node.js, clipboard tools (wl-clipboard, xclip) for image paste, and bash aliases with a `dh` help command, plus optional Claude Code plugins, T3 Code (a phone-friendly web UI for Claude sessions), a clean GNOME dock, always-on host settings, offline voice typing (Handy) and remote desktop between machines. Also covers moving a setup from another machine over Tailscale. Use when the user asks to set up, theme, or customize their terminal/shell/dev environment on Linux, or wants an "AI Workbench" or similarly-themed dev machine.
+description: Sets up a matrix-green / cyber-purple "AI Workbench" developer environment on Windows or Linux — Starship prompt, a correctly-metriced Nerd Font, a matching 16-color terminal palette, a Claude Code status line and optional 75% usage hard stop, modern CLI tools (eza, bat, fzf, zoxide), git delta, zellij, btop, Node.js, clipboard tools (wl-clipboard, xclip) for image paste, and bash aliases with a `dh` help command, plus optional Claude Code plugins, T3 Code (a phone-friendly web UI for Claude sessions), a clean GNOME dock, always-on host settings, offline voice typing (Handy) and remote desktop between machines. Also covers moving a setup from another machine over Tailscale. Use when the user asks to set up, theme, or customize their terminal/shell/dev environment on Windows or Linux, or wants an "AI Workbench" or similarly-themed dev machine.
 ---
 
 # AI Workbench
+
+## Windows
+
+On Windows, use PowerShell 7.5+ and the adjacent windows/setup.ps1. Read windows/README.md first. Use only trusted skill sources. Verify in a fresh PowerShell tab with doctor and dh. Stop here on Windows.
+
+## Linux
 
 Builds a cohesive, matrix-green/cyber-purple terminal environment across every tool a
 Linux developer touches daily — one shared palette, not eleven mismatched ones.
@@ -14,7 +20,7 @@ specifically because the naive approach silently breaks (see **Known gotchas** b
 
 ## Ground rules
 
-- **Linux + bash only.** If `uname -s` isn't `Linux`, or the user's shell isn't bash
+- **Linux steps below require bash.** If `uname -s` isn't `Linux`, or the user's shell isn't bash
   (check `$SHELL`), stop and tell the user this skill doesn't cover their setup yet.
 - **Never run `sudo` yourself.** This environment usually has no interactive TTY for a
   password prompt, and even when it does, silently escalating is not this skill's call

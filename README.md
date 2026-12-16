@@ -1,6 +1,10 @@
 # AI Workbench
 
-## Start here: paste this to your agent
+## Windows
+
+[Set up AI Workbench on Windows](.claude/skills/ai-workbench/windows/README.md) with PowerShell 7, Windows Terminal, VS Code, Claude Code and Codex. Both platforms share the Starship prompt, palette and Git delta settings.
+
+## Linux: paste this to your agent
 
 On a fresh Ubuntu machine, first run `sudo apt install -y curl git` and install
 Claude Code (`curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` once
